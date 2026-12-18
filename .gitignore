@@ -1,0 +1,34 @@
+# Dependencies and environments
+node_modules/
+.venv/
+__pycache__/
+
+# Stockfish binary: download it yourself (see README)
+/stockfish/
+
+# Generated data and results: rebuild with the scripts (see README)
+/data/
+/results/
+*.log
+
+# Large model files: training outputs live outside git.
+# The small browser model in board-test/public/models IS committed.
+/models/
+chess-bot/positions.csv
+chess-bot/maia2_models/
+chess-bot/*.pt
+chess-bot/*.onnx
+chess-bot/*_results.json
+
+# Board app build output, and the runtime file copied from node_modules by scripts/copy-ort.mjs
+board-test/dist/
+board-test/public/ort/
+
+# Personal notes
+chess-bot-notes.md
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

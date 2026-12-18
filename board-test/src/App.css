@@ -1,0 +1,533 @@
+/* ---------- layout ---------- */
+.app {
+  max-width: 1100px;
+  margin: 0 auto;
+  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  overflow: hidden;
+}
+
+.app > .board-col,
+.app > .side-col {
+  min-height: 0;
+}
+
+.app-header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.app-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.app-title span {
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.chip strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* ---------- board column ---------- */
+/* The board shrinks with the window height so the whole page fits one screen */
+.board-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+  max-width: calc(100dvh - 260px);
+  justify-self: end;
+}
+
+.player-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-height: 42px;
+  transition: border-color 0.2s ease;
+}
+
+.player-bar.active {
+  border-color: var(--accent);
+}
+
+.player-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 1.3rem;
+  line-height: 1;
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.player-name {
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.player-sub {
+  font-size: 0.8rem;
+  color: var(--muted);
+  line-height: 1.2;
+}
+
+.captured {
+  min-height: 1.2em;
+  font-size: 1.05rem;
+  color: var(--muted);
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px;
+}
+
+.adv {
+  margin-left: 6px;
+  font-size: 0.78rem;
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.clock {
+  font-family: ui-monospace, Consolas, "SFMono-Regular", monospace;
+  font-size: 1.1rem;
+  font-weight: 500;
+  padding: 2px 10px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  min-width: 80px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.player-bar.active .clock {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.clock.low {
+  color: var(--danger);
+}
+
+.player-bar.active .clock.low {
+  background: var(--danger);
+  color: #1c1a17;
+}
+
+.board-frame {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
+}
+
+/* promotion picker */
+.promo-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 18, 15, 0.7);
+  display: grid;
+  place-items: center;
+  z-index: 5;
+}
+
+.promo-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  text-align: center;
+}
+
+.promo-card h3 {
+  margin: 0 0 10px;
+  font-family: var(--serif);
+  font-size: 1rem;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.promo-choices {
+  display: flex;
+  gap: 8px;
+}
+
+.promo-choice {
+  width: 62px;
+  height: 62px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  font-size: 2.4rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.promo-choice:hover {
+  border-color: var(--accent);
+}
+
+.promo-cancel {
+  margin-top: 10px;
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+/* status line under the board */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-weight: 500;
+}
+
+.status::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.status.thinking::before {
+  background: var(--warn);
+}
+
+.status.over::before {
+  background: var(--muted);
+}
+
+.status.check::before {
+  background: var(--danger);
+}
+
+.error {
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.error button {
+  margin-left: 6px;
+}
+
+.hint {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* ---------- side column ---------- */
+/* Side column fills the row; the move list takes whatever height is left */
+.side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  /* only reached if settings are open on a very short window; no visible bar */
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.panel {
+  flex: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 12px;
+}
+
+/* Board settings fold away so the side column fits short screens */
+.settings summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.settings summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings summary::after {
+  content: "Show";
+  font-family: system-ui, sans-serif;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.settings[open] summary {
+  margin-bottom: 4px;
+}
+
+.settings[open] summary::after {
+  content: "Hide";
+}
+
+.panel.moves-panel {
+  flex: 1 1 auto;
+  min-height: 64px;
+  display: flex;
+  flex-direction: column;
+}
+
+.moves-panel .moves {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  align-content: start;
+}
+
+.panel-title {
+  margin: 0 0 4px;
+  font-family: var(--serif);
+  font-size: 1.05rem;
+  font-weight: 400;
+  color: var(--text);
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+  font-size: 0.9rem;
+}
+
+.field + .field {
+  border-top: 1px solid var(--line);
+}
+
+.field label {
+  color: var(--muted);
+}
+
+select {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 3px 8px;
+  min-width: 120px;
+  font-size: 0.9rem;
+}
+
+select:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* segmented control for colour */
+.seg {
+  display: inline-flex;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.seg button {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  padding: 4px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-weight: 500;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.seg button.on {
+  background: var(--text);
+  color: var(--bg);
+}
+
+/* buttons */
+.btn {
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 500;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  width: 100%;
+  padding: 6px;
+  font-size: 0.95rem;
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+
+.btn.danger {
+  color: var(--danger);
+  border-color: var(--line);
+  background: transparent;
+}
+
+.btn.danger:hover:not(:disabled) {
+  border-color: var(--danger);
+}
+
+.controls-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.controls-grid .btn {
+  padding: 6px 4px;
+  font-size: 0.85rem;
+}
+
+/* move list, written like a scoresheet */
+.moves {
+  margin: 0;
+  max-height: 130px;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: 44px 1fr 1fr;
+  gap: 2px 6px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.92rem;
+}
+
+.moves .num {
+  color: var(--muted);
+  text-align: right;
+}
+
+.moves .ply {
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.moves .ply.current {
+  background: rgba(201, 164, 97, 0.22);
+  color: var(--text);
+}
+
+.moves .empty {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-family: system-ui, sans-serif;
+  font-size: 0.85rem;
+}
+
+.draw-msg {
+  font-size: 0.9rem;
+  color: var(--warn);
+}
+
+@media (max-width: 900px) {
+  .app {
+    height: auto;
+    overflow: visible;
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+    padding: 16px 12px 32px;
+  }
+
+  .board-col {
+    max-width: 100%;
+    justify-self: stretch;
+  }
+}
+
+/* Very short windows cannot hold everything: let the page scroll instead of cutting panels off */
+@media (min-width: 901px) and (max-height: 540px) {
+  .app {
+    height: auto;
+    overflow: visible;
+  }
+
+  .board-col {
+    max-width: 280px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

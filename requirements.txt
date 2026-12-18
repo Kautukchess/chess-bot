@@ -1,0 +1,9 @@
+# Python packages for eval_model.py and local runs of chess-bot/maia_finetune.py
+# (Colab installs its own copy; see docs/training.md)
+maia2==0.11.0
+torch==2.8.0
+onnx==1.23.2
+onnxruntime==1.32.0
+pandas==2.3.3
+numpy==2.5.5
+chess==1.11.2

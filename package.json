@@ -1,0 +1,19 @@
+{
+  "name": "chess-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A chess bot that plays like me: data pipeline, Stockfish analysis, opening book and Maia2 training data",
+  "type": "module",
+  "scripts": {
+    "download": "tsx download-games.ts",
+    "stats": "tsx chess-stats.ts",
+    "analyze": "tsx analyze.ts",
+    "book": "tsx build-book.ts",
+    "dataset": "tsx build-dataset.ts",
+    "engine": "tsx engine-server.ts"
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0",
+    "tsx": "^4.23.15"
+  }
+}

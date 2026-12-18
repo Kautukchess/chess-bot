@@ -1,0 +1,5 @@
+# Normalise text line endings; keep model files byte-for-byte
+* text=auto eol=lf
+*.onnx binary
+*.pt binary
+*.wasm binary

@@ -1,0 +1,32 @@
+/* Global base: warm graphite page, one UI family, no decorative washes */
+:root {
+  --bg: #1c1a17;
+  --panel: #26231f;
+  --panel-2: #302c27;
+  --line: #3b362f;
+  --text: #efe9dd;
+  --muted: #a39a8b;
+  --accent: #c9a461;
+  --accent-strong: #a8843f;
+  --accent-ink: #1c1a17;
+  --danger: #d9675b;
+  --warn: #d9a24a;
+  --serif: Georgia, "Times New Roman", serif;
+  color-scheme: dark;
+  font: 16px/1.4 system-ui, "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+}
+
+button,
+select {
+  font: inherit;
+}
