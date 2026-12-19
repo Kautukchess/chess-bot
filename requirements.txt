@@ -1,5 +1,7 @@
-# Python packages for eval_model.py and local runs of chess-bot/maia_finetune.py
-# (Colab installs its own copy; see docs/training.md)
+# Python packages for eval_model.py and chess-bot/maia_finetune.py (local GPU/CPU runs).
+# Colab installs its own copy; see docs/training.md.
+# Pinned for Python 3.10 to 3.12. On macOS's built-in Python 3.9, install without the version pins:
+# the December 2026 Mac run used maia2 0.9, torch 2.8.0, onnx 1.19.1, onnxruntime 1.19.2, numpy 2.0.2.
 maia2==0.11.0
 torch==2.8.0
 onnx==1.23.2
@@ -7,3 +9,9 @@ onnxruntime==1.32.0
 pandas==2.3.3
 numpy==2.5.5
 chess==1.11.2
+# Maia2 needs these but older versions don't declare them
+requests
+gdown
+pyyaml
+einops
+tqdm

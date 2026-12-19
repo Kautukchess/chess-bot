@@ -1,12 +1,13 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Chessboard, type PieceRenderObject } from "react-chessboard";
 import { Chess, type Color, type Move, type PieceSymbol, type Square } from "chess.js";
 import "./App.css";
-import { loadMaia, maiaMoves, pickHumanMove } from "./maia";
+import { loadMaia, maiaMoves, pickHumanMove, type ClockInfo } from "./maia";
+import { stockfishEval, stockfishMove } from "./stockfish";
 
-const ENGINE_URL = "http://localhost:8787/move";
-// The trained bot: my chess.com blitz rating in the data it learned from
-const ME = { name: "Kautuk", elo: 1410 };
+// The trained bot. `elo` is my chess.com blitz rating, the scale the model learned from;
+// `fide` is my over-the-board rating, shown as a label only.
+const ME = { name: "Kautuk", elo: 1400, fide: 1550 };
 type BotKind = "me" | "stockfish";
 const RATINGS = [1320, 1550, 1800, 2000]; // Stockfish UCI_Elo settings (not exact FIDE ratings)
 const PROMOTION_CHOICES: PieceSymbol[] = ["q", "r", "b", "n"];
@@ -96,15 +97,16 @@ function formatClock(ms: number) {
   return `${m}:${s}`;
 }
 
-async function askEngine(fen: string, elo: number): Promise<{ uci: string; cp: number }> {
-  const res = await fetch(ENGINE_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ fen, elo }),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
+// How long the "me" bot thinks. With a clock it spends a share of its remaining time, like a
+// human in blitz (more early on, less when short of time); without a clock, a short human pause.
+function thinkMs(clock: ClockInfo | null, fromBook: boolean) {
+  const jitter = 0.6 + Math.random() * 0.8;
+  if (fromBook) return 400 * jitter;
+  if (!clock) return 700 * jitter;
+  return Math.min(Math.max(clock.mine * 1000 * 0.035 * jitter, 300), 6000);
 }
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // Opening book built from your own games by build-book.ts: position -> { uci move: times you played it }
 type Book = Record<string, Record<string, number>>;
@@ -144,7 +146,15 @@ function App() {
   const [elo, setElo] = useState(1550);
   const [botKind, setBotKind] = useState<BotKind>("me");
   const [clockOn, setClockOn] = useState(false);
+  const [baseMs, setBaseMs] = useState(0);
   const [clockMs, setClockMs] = useState({ w: 0, b: 0 });
+  // Latest clocks for the bot (read without restarting its move), and the clocks at each ply for Undo
+  // Kept in sync after each render; declared before the effects below, so they read this render's clocks
+  const clockRef = useRef(clockMs);
+  useEffect(() => {
+    clockRef.current = clockMs;
+  }, [clockMs]);
+  const clockAtPly = useRef<Record<number, { w: number; b: number }>>({ 0: { w: 0, b: 0 } });
   // How the game ended outside the rules of chess. A timeout is derived from the clocks, not stored.
   const [endedBy, setEndedBy] = useState<"resign" | "draw" | null>(null);
   const timeout = !clockOn ? null : clockMs.w === 0 ? "timeout-w" : clockMs.b === 0 ? "timeout-b" : null;
@@ -170,42 +180,58 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [drawMessage, setDrawMessage] = useState<string | null>(null);
   const [botSource, setBotSource] = useState<"book" | "model" | "engine" | "fallback" | null>(null);
+  // Model download (about 40 MB on the first visit, cached afterwards)
+  const [modelState, setModelState] = useState<{ pct: number; ready: boolean; failed: boolean }>({ pct: 0, ready: false, failed: false });
 
   const orientation = (player === "w") !== flipped ? "white" : "black";
   const bot: Color = player === "w" ? "b" : "w";
 
-  // Bot's turn: play from your opening book if the position is in it, otherwise ask the engine
+  // Start downloading the trained model as soon as the page opens
+  useEffect(() => {
+    loadMaia((loaded, total) => setModelState((s) => ({ ...s, pct: total ? Math.round((100 * loaded) / total) : s.pct })))
+      .then(() => setModelState({ pct: 100, ready: true, failed: false }))
+      .catch(() => setModelState((s) => ({ ...s, failed: true })));
+  }, []);
+
+  // Remember the clocks when each position is first reached, so Undo can put them back
+  useEffect(() => {
+    const ply = game.history().length;
+    clockAtPly.current[ply] ??= { ...clockRef.current };
+  }, [game]);
+
+  // Bot's turn: my opening book, then my trained model (Stockfish only if the model fails),
+  // or plain Stockfish for the Stockfish opponent
   useEffect(() => {
     if (game.isGameOver() || endReason || game.turn() === player) return;
     const fen = game.fen();
     let cancelled = false;
+    const clock: ClockInfo | null = clockOn
+      ? { mine: clockRef.current[bot] / 1000, theirs: clockRef.current[player] / 1000, base: baseMs / 1000, inc: 0 }
+      : null;
     (async () => {
       setThinking(true);
       setError(null);
       try {
-        // "Me" bot: my opening book first, then my trained model, then Stockfish only if the model fails
         let uci: string | null = null;
         let source: "book" | "model" | "engine" | "fallback" = "engine";
         if (botKind === "me") {
+          const started = Date.now();
           uci = pickBookMove(await loadBook(), game);
-          if (uci) {
-            source = "book";
-            await new Promise((r) => setTimeout(r, 400)); // a short pause so book moves don't feel instant
-          } else {
+          if (uci) source = "book";
+          else {
             try {
-              const started = Date.now();
-              uci = pickHumanMove(await maiaMoves(game, ME.elo, ME.elo));
+              uci = pickHumanMove(await maiaMoves(game, ME.elo, ME.elo, clock));
               source = "model";
-              const wait = 500 - (Date.now() - started);
-              if (wait > 0) await new Promise((r) => setTimeout(r, wait));
             } catch (e) {
               console.warn("Trained model failed, using Stockfish", e);
               source = "fallback";
             }
           }
+          const rest = thinkMs(clock, source === "book") - (Date.now() - started);
+          if (rest > 0) await wait(rest);
           if (cancelled) return;
         }
-        if (!uci) uci = (await askEngine(fen, botKind === "me" ? ME.elo : elo)).uci;
+        if (!uci) uci = (await stockfishMove(fen, botKind === "me" ? ME.elo : elo)).uci;
         if (cancelled) return;
         setBotSource(source);
         const move = uci;
@@ -216,15 +242,17 @@ function App() {
           return next;
         });
       } catch (e) {
-        if (!cancelled) setError(`Bot could not move. Engine server not reachable. Is "npx tsx engine-server.ts" running? (${e})`);
+        if (!cancelled) setError(`The bot could not move (${e}).`);
       } finally {
         if (!cancelled) setThinking(false);
       }
     })();
     return () => {
+      // A cancelled move (new game, resign, undo, timeout) must not leave the board "thinking"
       cancelled = true;
+      setThinking(false);
     };
-  }, [game, player, elo, endReason, botKind]);
+  }, [game, player, bot, elo, endReason, botKind, clockOn, baseMs]);
 
   // Clock: count down the side to move
   useEffect(() => {
@@ -309,20 +337,21 @@ function App() {
     setPendingPromotion(null);
   }
 
-  // Take back your last move and the bot's reply
+  // Take back your last move and the bot's reply, and put the clocks back to that moment
   function undo() {
-    if (thinking || pendingPromotion || endReason) return;
+    if (thinking || pendingPromotion || endReason || game.history().length === 0) return;
     setSelected(null);
-    setGame((prev) => {
-      if (prev.history().length === 0) return prev;
-      const next = copyGame(prev);
+    const next = copyGame(game);
+    next.undo();
+    if (next.turn() !== player) {
+      if (next.history().length === 0) return;
       next.undo();
-      if (next.turn() !== player) {
-        if (next.history().length === 0) return prev;
-        next.undo();
-      }
-      return next;
-    });
+    }
+    const ply = next.history().length;
+    const saved = clockAtPly.current[ply];
+    for (const k of Object.keys(clockAtPly.current)) if (Number(k) > ply) delete clockAtPly.current[Number(k)];
+    if (saved && clockOn) setClockMs(saved);
+    setGame(next);
   }
 
   function resign() {
@@ -331,13 +360,13 @@ function App() {
     setSelected(null);
   }
 
-  // The bot accepts a draw only when its own evaluation is clearly losing
+  // The bot accepts a draw only when a full-strength evaluation says it is clearly losing
   async function offerDraw() {
     if (!canPlay()) return;
     setDrawMessage("Asking the bot...");
     try {
       // the engine evaluates from the side to move (you); flip it to the bot's view
-      const { cp } = await askEngine(game.fen(), elo);
+      const cp = await stockfishEval(game.fen());
       const botView = -cp;
       if (botView <= DRAW_ACCEPT_BELOW_CP) {
         setEndedBy("draw");
@@ -346,7 +375,7 @@ function App() {
         setDrawMessage("The bot declined the draw.");
       }
     } catch (e) {
-      setDrawMessage(`Engine not reachable (${e})`);
+      setDrawMessage(`Stockfish could not evaluate the position (${e})`);
     }
   }
 
@@ -354,7 +383,7 @@ function App() {
     setPlayer(setupColor);
     setElo(setupElo);
     setBotKind(setupBot);
-    if (setupBot === "me") loadMaia().catch(() => {});
+    setThinking(false);
     setGame(new Chess());
     setEndedBy(null);
     setPendingPromotion(null);
@@ -365,7 +394,9 @@ function App() {
     setBotSource(null);
     const tc = TIME_CONTROLS[setupTime];
     setClockOn(tc !== null);
+    setBaseMs(tc ?? 0);
     setClockMs({ w: tc ?? 0, b: tc ?? 0 });
+    clockAtPly.current = { 0: { w: tc ?? 0, b: tc ?? 0 } };
   }
 
   // Highlights: last move, selected piece, its legal moves, and right-click marks
@@ -460,11 +491,23 @@ function App() {
             <div>
               <div className="player-name">{botKind === "me" ? `${ME.name} bot` : "Bot"}</div>
               <div className="player-sub">
-                {botKind === "me" ? `My style · ${ME.elo}` : `Stockfish · ${elo}`}
+                {botKind === "me" ? `My style · FIDE ${ME.fide}` : `Stockfish · ${elo}`}
                 {botKind === "me" && botSource === "book" && " · opening book"}
                 {botKind === "me" && botSource === "model" && " · trained model"}
                 {botKind === "me" && botSource === "fallback" && " · Stockfish (model unavailable)"}
               </div>
+              {botKind === "me" && !modelState.ready && (
+                <div className="model-load" role="status">
+                  {modelState.failed ? (
+                    "Model failed to load: Stockfish plays instead"
+                  ) : (
+                    <>
+                      <span className="model-bar"><span style={{ width: `${modelState.pct}%` }} /></span>
+                      Loading my model {modelState.pct}%
+                    </>
+                  )}
+                </div>
+              )}
             </div>
             <CapturedRow pieces={takenByBot} takenColor={player} />
             {materialDiff < 0 && <span className="adv">+{-materialDiff}</span>}

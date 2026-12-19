@@ -17,12 +17,14 @@ npm run lint
 `predev` and `prebuild` run `scripts/copy-ort.mjs`, which copies the ONNX Runtime WebAssembly file
 from `node_modules` into `public/ort/` so it always matches the installed version.
 
-For the Stockfish opponent, draw offers and the fallback, start the engine server from the project
-root: `npm run engine`.
+`scripts/copy-ort.mjs` also copies Stockfish 19 lite (single-threaded WebAssembly, from the
+`stockfish` npm package) into `public/engine/`. The Stockfish opponent, draw offers and the fallback
+run in the browser, so no engine server is needed.
 
 ## Features
 
 - **Opponents:** the trained bot (opening book → trained model → Stockfish fallback), or Stockfish at 1320 to 2000
+- **Bot timing:** with a clock, the bot spends a share of its remaining time per move, faster from the book
 - **Moves:** drag and drop or click-to-move with legal-move dots; promotion picker
 - **Game:** optional 3 or 5 minute clocks, resign, draw offers, undo (takes back your move and the bot's reply)
 - **Board:** flip, right-click square marks, last-move and check highlights, three colour themes,
@@ -37,21 +39,28 @@ The bot's bar shows where its last move came from: opening book, trained model, 
 | Path | Purpose |
 |---|---|
 | `src/App.tsx` | Game state, bot turn, clocks, board and panels |
-| `src/maia.ts` | Loads the model, encodes positions like Maia2's Python code, picks a human-like move |
+| `src/maia.ts` | Talks to the model worker, builds the clock input, picks a human-like move |
+| `src/maia.worker.ts` | Web Worker: downloads the model with progress, encodes positions like the Python training code, runs it |
+| `src/stockfish.ts` | Stockfish in a Web Worker: a move at a given rating, or a full-strength evaluation |
 | `src/App.css`, `src/index.css` | Styles |
 | `public/book.json` | Opening book, built by `build-book.ts` |
-| `public/models/maia2_kautuk.int8.onnx` | Trained model, 8-bit weights (41 MB) |
+| `public/models/maia2_kautuk.int8.onnx` | Trained model, 8-bit weights (39 MB) |
 | `public/models/moves.json` | Model output index → move in UCI notation |
-| `scripts/copy-ort.mjs` | Copies the ONNX Runtime `.wasm` into `public/ort/` |
+| `public/models/model-info.json` | Which inputs the model takes (22 planes, clock), written by `eval_model.py` |
+| `scripts/copy-ort.mjs` | Copies the ONNX Runtime `.wasm` into `public/ort/` and Stockfish into `public/engine/` |
 
 ## How the model is called
 
-`maiaMoves(game, eloSelf, eloOppo)` in `src/maia.ts`:
+`maiaMoves(game, eloSelf, eloOppo, clock)` in `src/maia.ts`, run in `src/maia.worker.ts`:
 
 1. If Black is to move, mirror the position so the mover is always White (as Maia2 does).
-2. Encode it as 18 planes of 8×8: 12 piece planes, side to move, 4 castling rights, en passant.
-3. Run the model with both ratings bucketed into Maia2's 11 rating groups.
-4. Softmax over the legal moves only; mirror the moves back for Black.
+2. Encode it as 22 planes of 8×8: 12 piece planes, side to move, 4 castling rights, en passant,
+   then the from and to squares of the opponent's last move and of the bot's own last move.
+3. Add the clock input: both clocks as a share of the base time, and a flag under 20 seconds.
+   Without a clock, both sides count as having 60% of 3 minutes left.
+4. Run the model with both ratings bucketed into Maia2's 11 rating groups.
+5. Softmax over the legal moves only; mirror the moves back for Black.
 
-`pickHumanMove` then samples among moves with at least a quarter of the top move's probability,
-so the bot varies its play but never picks moves it thinks I'd rarely play.
+`pickHumanMove` then draws a move with these probabilities, leaving out moves under 1% (`MIN_PROB`).
+The bot so plays my likely move most of the time, and my unusual moves and mistakes about as often as
+I do. See [../docs/results.md](../docs/results.md).

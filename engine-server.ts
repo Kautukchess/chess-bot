@@ -1,23 +1,37 @@
-// engine-server.ts - local server that asks Stockfish for a move at a chosen strength
-// Run: npx tsx engine-server.ts   (listens on http://localhost:8787)
+// engine-server.ts - local server that asks Stockfish for a move at a chosen strength.
+// The board app no longer needs it (Stockfish now runs in the browser); it stays for scripts
+// and quick tests on this machine. Only this computer can reach it (127.0.0.1).
+// Run: npx tsx engine-server.ts   (listens on http://127.0.0.1:8787)
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
+import { enginePath } from "./engine-path";
 
-const ENGINE = "stockfish/stockfish/stockfish-windows-x86-64-universal.exe";
+const ENGINE = enginePath();
+const HOST = "127.0.0.1";
 const PORT = 8787;
 const DEFAULT_ELO = 1550;
 const MOVETIME_MS = 800;
+const TIMEOUT_MS = 10_000; // a stuck engine is killed instead of hanging the request
 
 // Ask Stockfish for one move and its evaluation (cp, from the side to move's view).
-// Stockfish is limited to the given rating (UCI_Elo).
+// Stockfish is limited to the given rating (UCI_Elo, minimum 1320).
 function bestMove(fen: string, elo: number): Promise<{ uci: string; cp: number }> {
   return new Promise((resolve, reject) => {
     const engine = spawn(ENGINE, [], { stdio: ["pipe", "pipe", "ignore"] });
     let out = "";
+    let finished = false;
+    const timer = setTimeout(() => {
+      if (finished) return;
+      finished = true;
+      engine.kill();
+      reject(new Error("engine timed out"));
+    }, TIMEOUT_MS);
     engine.stdout.on("data", (chunk) => {
       out += chunk.toString();
       const m = out.match(/bestmove (\S+)/);
-      if (m) {
+      if (m && !finished) {
+        finished = true;
+        clearTimeout(timer);
         // the last score reported before the move is the evaluation
         const scores = [...out.matchAll(/ score (cp|mate) (-?\d+)/g)];
         let cp = 0;
@@ -30,9 +44,17 @@ function bestMove(fen: string, elo: number): Promise<{ uci: string; cp: number }
         resolve({ uci: m[1], cp });
       }
     });
-    engine.on("error", reject);
+    engine.on("error", (err) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      reject(err);
+    });
     engine.on("exit", () => {
-      if (!/bestmove/.test(out)) reject(new Error("engine exited without a move"));
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      reject(new Error("engine exited without a move"));
     });
     engine.stdin.write(
       [
@@ -67,11 +89,13 @@ createServer(async (req, res) => {
   try {
     const { fen, elo = DEFAULT_ELO } = JSON.parse(body);
     if (typeof fen !== "string" || fen.split(" ").length < 4) throw new Error("bad fen");
-    const { uci, cp } = await bestMove(fen, Number(elo));
+    const rating = Math.round(Number(elo));
+    if (!Number.isFinite(rating)) throw new Error("bad elo");
+    const { uci, cp } = await bestMove(fen, Math.max(1320, rating));
     res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ uci, cp, elo: Number(elo) }));
+    res.end(JSON.stringify({ uci, cp, elo: rating }));
   } catch (err) {
     res.statusCode = 400;
     res.end(JSON.stringify({ error: String(err) }));
   }
-}).listen(PORT, () => console.log(`Engine server on http://localhost:${PORT}`));
+}).listen(PORT, HOST, () => console.log(`Engine server on http://${HOST}:${PORT} using ${ENGINE}`));

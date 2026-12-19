@@ -20,9 +20,10 @@ chess-bot/*.pt
 chess-bot/*.onnx
 chess-bot/*_results.json
 
-# Board app build output, and the runtime file copied from node_modules by scripts/copy-ort.mjs
+# Board app build output, and runtime files copied from node_modules by scripts/copy-ort.mjs
 board-test/dist/
 board-test/public/ort/
+board-test/public/engine/
 
 # Personal notes
 chess-bot-notes.md

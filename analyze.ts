@@ -1,11 +1,13 @@
 // analyze.ts - find your blunders in blitz games with Stockfish
-// Usage: $env:GAMES=20; $env:DEPTH=12; npx tsx analyze.ts   (GAMES=0 means all)
+// Usage (macOS/Linux): GAMES=20 DEPTH=12 npx tsx analyze.ts   (GAMES=0 means all)
+// Usage (Windows PowerShell): $env:GAMES=20; $env:DEPTH=12; npx tsx analyze.ts
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { Chess } from "chess.js";
+import { enginePath } from "./engine-path";
 
 const USER = "1900_rated";
-const ENGINE = "stockfish/stockfish/stockfish-windows-x86-64-universal.exe";
+const ENGINE = enginePath();
 const DEPTH = Number(process.env.DEPTH ?? 12);
 const LIMIT = Number(process.env.GAMES ?? 0);
 const BLUNDER_CP = 200; // a move that loses 2 pawns or more counts as a blunder

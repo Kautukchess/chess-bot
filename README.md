@@ -2,10 +2,12 @@
 
 A chess bot trained on my own chess.com blitz games. It opens like me, from an opening book built from
 my games, and plays the rest of the game with a [Maia2](https://github.com/CSSLab/maia2) model
-fine-tuned on my moves. The model runs entirely in the browser.
+fine-tuned on my moves, my clock and the last move of each side. Everything runs in the browser:
+the model, and Stockfish for the engine opponent.
 
-On games it never saw during training, the trained bot picks **exactly my move 61.6% of the time**,
-up from 50.7% for the original Maia2. See [docs/results.md](docs/results.md).
+On games it never saw during training, the model's first choice is **exactly my move 62.3% of the
+time** (original Maia2: 49.7%), and **my move is in its top 3 86.8% of the time** (original: 76.3%).
+See [docs/results.md](docs/results.md).
 
 ## How the bot chooses a move
 
@@ -13,12 +15,15 @@ up from 50.7% for the original Maia2. See [docs/results.md](docs/results.md).
 position
   │
   ├─ 1. In my opening book?  → play one of my moves, weighted by how often I played it
-  ├─ 2. Otherwise            → trained Maia2 model in the browser (ONNX Runtime Web)
-  │                            → keep legal moves, pick my likely move (sometimes a close second)
-  └─ 3. Model can't load?    → Stockfish at my rating (local engine server)
+  ├─ 2. Otherwise            → trained Maia2 model in a Web Worker (ONNX Runtime Web)
+  │                            → draw a legal move with my probabilities, mistakes included,
+  │                              given the board, both clocks and the last move of each side
+  └─ 3. Model can't load?    → Stockfish at my rating (WebAssembly, in the browser)
 ```
 
-The board also has a plain **Stockfish** opponent at a chosen strength (1320 to 2000).
+With a clock, the bot spends a share of its remaining time on each move, like a human in blitz.
+The board also has a plain **Stockfish** opponent at a chosen strength (1320 to 2000), and draw
+offers are judged by a full-strength Stockfish evaluation.
 
 ## Project layout
 
@@ -28,26 +33,26 @@ The board also has a plain **Stockfish** opponent at a chosen strength (1320 to 
 | `chess-stats.ts` | Quick stats for recent games: results, openings, latest rating |
 | `analyze.ts` | Blunder analysis: evaluates every one of my moves with Stockfish |
 | `build-book.ts` | Builds the opening book (`board-test/public/book.json`) from my games |
-| `build-dataset.ts` | Turns my games into training rows (`data/train/positions.csv`), split by game |
-| `engine-server.ts` | Local HTTP server: Stockfish at a chosen rating (`POST /move`, port 8787) |
-| `chess-bot/` | Training kit for Google Colab: `maia_finetune.py` and the notebook |
-| `eval_model.py` | Compares original vs trained model by game phase, then shrinks the model for the browser |
+| `build-dataset.ts` | Turns my games into training rows (`data/train/positions.csv`): position, move, ratings, both clocks, time control, date, last moves; split by game |
+| `engine-path.ts` | Finds the Stockfish program on Windows, macOS or Linux (or `STOCKFISH_PATH`) |
+| `engine-server.ts` | Optional local HTTP server: Stockfish at a chosen rating (`POST /move`, 127.0.0.1:8787). The app no longer needs it |
+| `chess-bot/` | Training: `maia_finetune.py` (Mac GPU, NVIDIA GPU or CPU), `sweep.sh` for several runs, and the Colab notebook |
+| `eval_model.py` | Scores original Maia2, the previous and the new model on the test games, then shrinks the new one for the browser |
 | `board-test/` | The board app (Vite + React): play against the bot. See [board-test/README.md](board-test/README.md) |
 | `docs/` | [Training guide](docs/training.md) and [results](docs/results.md) |
 
 Not in git (rebuilt by the scripts or downloaded): `data/`, `results/`, `models/`, `stockfish/`,
 `.venv/`, `node_modules/`. The small browser model `board-test/public/models/maia2_kautuk.int8.onnx`
-(41 MB) **is** committed so the app runs from a fresh clone.
+(39 MB) **is** committed, with `moves.json` and `model-info.json`, so the app runs from a fresh clone.
 
 ## Requirements
 
 - Node.js 20 or newer
-- Python 3.10 to 3.12, only for `eval_model.py` and local training runs
-- Stockfish 19, only for `analyze.ts` and `engine-server.ts`:
-  download `stockfish-windows-x86-64-universal.zip` from the
-  [official releases](https://github.com/official-stockfish/Stockfish/releases) and unzip it so the
-  engine is at `stockfish/stockfish/stockfish-windows-x86-64-universal.exe`
-  (on macOS or Linux, change the `ENGINE` constant in both scripts)
+- Python 3.9 or newer, only for training and `eval_model.py`
+- Stockfish 19, only for `analyze.ts` and `engine-server.ts` (the app uses its own WebAssembly copy).
+  Either `brew install stockfish`, or unzip the
+  [official release](https://github.com/official-stockfish/Stockfish/releases) into `stockfish/stockfish/`
+  (`engine-path.ts` lists the expected file names), or set `STOCKFISH_PATH`.
 
 ## Play against the bot
 
@@ -57,13 +62,9 @@ npm install
 npm run dev          # http://localhost:5173
 ```
 
-The trained bot needs nothing else. For the Stockfish opponent, draw offers and the fallback,
-also start the engine server from the project root:
-
-```bash
-npm install
-npm run engine       # http://localhost:8787
-```
+Nothing else is needed: the trained model and Stockfish both run in the browser.
+`npm run build` makes a static site in `board-test/dist/` that any static host can serve
+(no special server headers needed).
 
 ## Rebuild everything from scratch
 
@@ -72,32 +73,36 @@ Run from the project root after `npm install`. The username is set in each scrip
 | Step | Command | Output | Time |
 |---|---|---|---|
 | 1. Download games | `npm run download -- 1900_rated blitz` | `data/raw/blitz.pgn` | ~2 min |
-| 2. Blunder analysis (optional) | `npm run analyze` (env `GAMES`, `DEPTH`) | `results/` | ~1.5 h engine time for 3,200 games |
+| 2. Blunder analysis (optional) | `GAMES=0 DEPTH=12 npm run analyze` | `results/` | ~1.5 h engine time for 3,200 games |
 | 3. Opening book | `npm run book` | `board-test/public/book.json` | ~3 min |
 | 4. Training data | `npm run dataset` | `data/train/positions.csv` | ~2 min |
-| 5. Fine-tune Maia2 | Google Colab, see [docs/training.md](docs/training.md) | `models/maia2_kautuk.{pt,onnx}` | ~30 min |
-| 6. Evaluate and shrink | `.venv/Scripts/python eval_model.py` | `models/eval_by_phase.json`, browser model in `board-test/public/models/` | ~5 min |
+| 5. Fine-tune Maia2 | see below, or Colab ([docs/training.md](docs/training.md)) | `models/maia2_kautuk.pt` | ~3 min on an M3 Pro GPU |
+| 6. Evaluate and shrink | `.venv/bin/python eval_model.py` | `results/eval.json`, browser model in `board-test/public/models/` | ~5 min |
 
-Python setup for step 6:
+Python setup and training on this computer (macOS/Linux; on Windows use `.venv/Scripts/python`):
 
 ```bash
-python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements.txt   # macOS/Linux: .venv/bin/python
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python chess-bot/maia_finetune.py --data data/train/positions.csv --epochs 2 --lr 1e-4 \
+  --out models/maia2_kautuk.pt --save-root models/maia2_original
 ```
 
 ## Known limits
 
-- **First visit downloads about 56 MB** (41 MB model + 15 MB runtime). It's cached afterwards.
-- **Stockfish needs the local engine server**, so the Stockfish opponent and draw offers only work
-  on this machine. Publishing needs Stockfish in the browser (WebAssembly) instead.
-- After the opening, the trained model is only slightly closer to my play than original Maia2
-  (+2.6 points in middlegames, +0.9 in endgames). Most of the gain is my opening repertoire.
+- **First visit downloads about 56 MB** (39 MB model, 15 MB ONNX runtime, 2 MB Stockfish), with a
+  progress bar. It's cached afterwards.
+- **Top-3 levels off at about 87%.** Training tweaks, the clock and last-move inputs, and averaging
+  several models all landed within a point of each other (see [docs/results.md](docs/results.md)).
+- Recent games are few (36 in 2026), so the bot mostly reflects how I played over 2020 to 2025.
+  Re-run steps 1, 3, 4, 5 and 6 after playing more games.
 
 ## Credits
 
 - [Maia2](https://github.com/CSSLab/maia2) (MIT) by the University of Toronto CSSLab: the human-like
   chess model this bot is fine-tuned from
-- [Stockfish](https://stockfishchess.org/) (GPL-3.0): analysis and the engine opponent, used as a separate program
+- [Stockfish](https://stockfishchess.org/) (GPL-3.0): analysis and the engine opponent. The browser
+  copy is [stockfish.js](https://github.com/nmrugg/stockfish.js) (GPL-3.0), loaded as a separate file
 - [chess.js](https://github.com/jhlywa/chess.js), [react-chessboard](https://github.com/Clariity/react-chessboard),
   [ONNX Runtime Web](https://onnxruntime.ai/)
 - Game data: my own games via the [chess.com public API](https://www.chess.com/news/view/published-data-api)

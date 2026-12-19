@@ -17,7 +17,8 @@
     "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",
     "react-chessboard": "^5.12.4",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "stockfish": "^19.0.2"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

@@ -1,20 +1,26 @@
-# Training the bot on Google Colab
+# Training the bot
 
-Fine-tuning Maia2 needs a GPU. Google Colab lends a free NVIDIA T4, which runs the full training in
-roughly 30 minutes. A laptop CPU would take many hours.
+Fine-tuning Maia2 needs a GPU. On a Mac with Apple silicon it runs locally in about 3 minutes
+(M3 Pro, about 70 seconds per epoch); see [Running locally](#running-locally). Without one, Google
+Colab lends a free NVIDIA T4. A laptop CPU would take many hours.
 
 ## What the training does
 
-- **Input:** every move I played (102,238), with the position before it, my rating and my opponent's rating.
+- **Input:** every move I played (103,521), with the position before it, my rating and my opponent's
+  rating, both clocks before the move, the time control, and the last move of each side.
 - **Split by game:** 80% train, 10% validation, 10% test, so test games are completely unseen.
   The split is a hash of the game's link, so rebuilding the data gives the same split.
-- **Model:** Maia2 blitz, a human-like move predictor trained on millions of online games.
-- **Training:** cross-entropy on the move, AdamW, learning rate 3e-5, batch 256. Positions with Black
-  to move are mirrored, as in Maia2's own training.
-- **Model selection:** after each epoch the model is scored on the validation games. The best epoch is
+- **Model:** Maia2 blitz, a human-like move predictor trained on millions of online games, plus two
+  small additions that start switched off (zero weights), so training begins exactly at Maia2:
+  a clock input added to every token, and 4 extra input planes for the last move of each side.
+- **Training:** cross-entropy over the legal moves only, AdamW, learning rate 1e-4 with warm-up and
+  cosine decay, batch 256, 2 epochs. All games count equally: weighting recent games was tried and
+  scored lower (see [results](results.md)). Positions with Black to move are mirrored, as in Maia2.
+- **Model selection:** after each epoch the model is scored on the validation games (top-3). The best epoch is
   kept and saved immediately, so a dropped Colab connection doesn't lose finished epochs. If no epoch
   beats the original model, the original is kept.
-- **Final check:** top-1 and top-3 accuracy on the test games, before and after training.
+- **Final check:** top-1 and top-3 accuracy on the test games, before and after training, overall,
+  by game phase and by clock.
 
 ## Steps
 
@@ -46,14 +52,28 @@ screen on during training.
 | `nvidia-smi` shows no GPU | Runtime is CPU | Runtime → Change runtime type → T4 GPU |
 | Colab disconnected mid-training | Idle tab or phone screen off | The best epoch so far is already saved in Drive. Re-run cell 4 to train again |
 
-## Running locally (CPU)
+## Running locally
 
-For a quick check without Colab:
+Uses the Mac GPU (MPS), an NVIDIA GPU (CUDA) or the CPU, whichever is there. From the project root
+(on Windows, `.venv/Scripts/python`):
 
 ```bash
-cd chess-bot
-../.venv/Scripts/python maia_finetune.py --data ../data/train/positions.csv --limit 2000 --epochs 1
+.venv/bin/python -u chess-bot/maia_finetune.py --data data/train/positions.csv \
+  --out models/maia2_kautuk.pt --save-root models/maia2_original
+.venv/bin/python eval_model.py
 ```
 
-Options: `--epochs`, `--lr`, `--batch`, `--limit` (rows per split, 0 = all), `--device`,
-`--out` (`.pt` file), `--onnx` (also export an ONNX file).
+`eval_model.py` scores the model on the test games and copies the 8-bit browser model, `moves.json`
+and `model-info.json` into `board-test/public/models/`.
+
+Options: `--epochs` (2), `--lr` (1e-4), `--batch` (256), `--half-life` (days; 0 = all games equal),
+`--smooth` (label smoothing), `--no-clock`, `--no-history`, `--limit` (rows per split, 0 = all),
+`--device` (auto, mps, cuda, cpu), `--seed`, `--out` (`.pt` file), `--onnx` (also export ONNX),
+`--save-root` (where the original Maia2 weights are downloaded).
+
+To compare several settings, `chess-bot/sweep.sh` trains them one after another and prints each
+test score:
+
+```bash
+chess-bot/sweep.sh "a --epochs 2" "b --epochs 3 --lr 5e-5"
+```
