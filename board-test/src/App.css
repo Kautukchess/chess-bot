@@ -247,6 +247,56 @@
 
 .status.thinking::before {
   background: var(--warn);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* Bot thinking: the avatar breathes and three dots rise in turn */
+.avatar.thinking {
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
+.thinking-dots {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  color: var(--accent);
+}
+
+.thinking-dots > span {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 4px;
+}
+
+.thinking-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: rise 1s ease-in-out infinite;
+}
+
+.thinking-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.thinking-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes rise {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+  30% { transform: translateY(-3px); opacity: 1; }
+}
+
+@keyframes breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
 }
 
 .status.over::before {
@@ -496,18 +546,230 @@ button:focus-visible {
   color: var(--warn);
 }
 
+/* Status line, with the phone menu button beside it */
+.status-row {
+  display: flex;
+  gap: 8px;
+}
+
+.status-row .status {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The phone menu exists only on narrow screens */
+.menu-btn,
+.menu-backdrop,
+.sheet-head {
+  display: none;
+}
+
+/* Phones and narrow windows: one screen, no page scroll. The board takes the space left after
+   the bars, and every option moves into a bottom sheet opened from the menu bar. */
 @media (max-width: 900px) {
   .app {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    height: 100dvh;
+    padding: 10px 12px calc(8px + env(safe-area-inset-bottom));
+    overflow: hidden;
+  }
+
+  .app-header {
+    flex: none;
+  }
+
+  .app-title {
+    font-size: 1.1rem;
+  }
+
+  .app-title span,
+  .app-header .chip,
+  .hint {
+    display: none;
+  }
+
+  /* The board column is a size container: the board is the largest square that fits after the
+     two player bars, the status line and a line for draw messages (--bars), and the bars stay
+     attached to it with the spare space split above and below. */
+  .board-col {
+    --bars: 190px;
+    flex: 1;
+    min-height: 0;
+    max-width: none;
+    gap: 6px;
+    container-type: size;
+    justify-content: center;
+  }
+
+  .player-bar,
+  .status,
+  .draw-msg,
+  .error {
+    flex: none;
+  }
+
+  .board-frame {
+    width: min(100cqw, 100cqh - var(--bars));
+    margin: 0 auto;
+  }
+
+  .status,
+  .menu-btn {
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+
+  /* Compact menu button: same height and surface as the status line */
+  .menu-btn {
+    flex: none;
+    width: 44px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .menu-btn:active {
+    transform: scale(0.94);
+  }
+
+  .menu-btn:focus-visible,
+  .sheet-close:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .menu-btn[aria-expanded="true"] {
+    border-color: var(--accent);
+  }
+
+  .menu-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: rgba(0, 0, 0, 0.55);
+    animation: fade-in 0.2s ease;
+  }
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+  }
+
+  /* Bottom sheet: rises from the bottom edge; hidden (and out of the tab order) when closed */
+  .side-col {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    width: auto;
+    max-width: 560px;
+    margin-inline: auto;
     height: auto;
-    overflow: visible;
-    grid-template-columns: 1fr;
-    grid-template-rows: none;
-    padding: 16px 12px 32px;
+    max-height: 85dvh;
+    box-sizing: border-box;
+    padding: 0 12px calc(12px + env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-bottom: none;
+    box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.5);
+    transform: translateY(100%);
+    visibility: hidden;
+    transition:
+      transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+      visibility 0s linear 0.25s;
+  }
+
+  .side-col.open {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .side-col .moves-panel .moves {
+    max-height: 120px;
+  }
+
+  /* Sheet header: grab handle, title and close button; stays put while the sheet content scrolls */
+  .sheet-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 2px 8px;
+    background: var(--bg);
+  }
+
+  .sheet-handle {
+    position: absolute;
+    top: 7px;
+    left: 50%;
+    width: 36px;
+    height: 4px;
+    margin-left: -18px;
+    border-radius: 2px;
+    background: var(--line);
+  }
+
+  .sheet-title {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: 1.1rem;
+    font-weight: 400;
+  }
+
+  .sheet-close {
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--muted);
+    cursor: pointer;
+  }
+}
+
+/* Phones turned sideways: board on the left, the bars beside it, so the board keeps the full height */
+@media (max-width: 900px) and (max-height: 500px) {
+  .app-header {
+    display: none;
   }
 
   .board-col {
-    max-width: 100%;
-    justify-self: stretch;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: repeat(5, min-content) 1fr;
+    column-gap: 12px;
+    align-content: center;
+  }
+
+  .board-col > .board-fit {
+    grid-column: 1;
+    grid-row: 1 / -1;
+  }
+
+  .board-col > :not(.board-fit) {
+    grid-column: 2;
+  }
+
+  .board-frame {
+    width: min(100cqh, 60cqw);
   }
 }
 

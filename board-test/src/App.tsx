@@ -5,11 +5,9 @@ import "./App.css";
 import { loadMaia, maiaMoves, pickHumanMove, type ClockInfo } from "./maia";
 import { stockfishEval, stockfishMove } from "./stockfish";
 
-// The trained bot. `elo` is my chess.com blitz rating, the scale the model learned from;
-// `fide` is my over-the-board rating, shown as a label only.
-const ME = { name: "Kautuk", elo: 1400, fide: 1550 };
-type BotKind = "me" | "stockfish";
-const RATINGS = [1320, 1550, 1800, 2000]; // Stockfish UCI_Elo settings (not exact FIDE ratings)
+// The bot plays like me. `elo` is my chess.com blitz rating, the scale the model learned from.
+// Stockfish works behind the scenes only: draw offers, and a backup if the model can't load.
+const ME = { name: "Kautuk", elo: 1400 };
 const PROMOTION_CHOICES: PieceSymbol[] = ["q", "r", "b", "n"];
 const NAMES: Record<PieceSymbol, string> = { p: "Pawn", n: "Knight", b: "Bishop", r: "Rook", q: "Queen", k: "King" };
 
@@ -143,8 +141,6 @@ function App() {
   // The game in progress
   const [game, setGame] = useState(() => new Chess());
   const [player, setPlayer] = useState<Color>("w");
-  const [elo, setElo] = useState(1550);
-  const [botKind, setBotKind] = useState<BotKind>("me");
   const [clockOn, setClockOn] = useState(false);
   const [baseMs, setBaseMs] = useState(0);
   const [clockMs, setClockMs] = useState({ w: 0, b: 0 });
@@ -162,8 +158,6 @@ function App() {
 
   // Choices for the next game
   const [setupColor, setSetupColor] = useState<Color>("w");
-  const [setupElo, setSetupElo] = useState(1550);
-  const [setupBot, setSetupBot] = useState<BotKind>("me");
   const [setupTime, setSetupTime] = useState("No clock");
 
   // Display settings
@@ -179,8 +173,11 @@ function App() {
   const [thinking, setThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [drawMessage, setDrawMessage] = useState<string | null>(null);
-  const [botSource, setBotSource] = useState<"book" | "model" | "engine" | "fallback" | null>(null);
   // Model download (about 40 MB on the first visit, cached afterwards)
+  // Phones: the side panels live in a bottom sheet opened from the menu bar
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
+  const sheetCloseRef = useRef<HTMLButtonElement>(null);
   const [modelState, setModelState] = useState<{ pct: number; ready: boolean; failed: boolean }>({ pct: 0, ready: false, failed: false });
 
   const orientation = (player === "w") !== flipped ? "white" : "black";
@@ -193,14 +190,29 @@ function App() {
       .catch(() => setModelState((s) => ({ ...s, failed: true })));
   }, []);
 
+  // Phone menu open: focus moves into the sheet and Escape closes it; on close, focus returns
+  // to the menu button
+  useEffect(() => {
+    if (!menuOpen) return;
+    sheetCloseRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    const menuBtn = menuBtnRef.current;
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      menuBtn?.focus();
+    };
+  }, [menuOpen]);
+
   // Remember the clocks when each position is first reached, so Undo can put them back
   useEffect(() => {
     const ply = game.history().length;
     clockAtPly.current[ply] ??= { ...clockRef.current };
   }, [game]);
 
-  // Bot's turn: my opening book, then my trained model (Stockfish only if the model fails),
-  // or plain Stockfish for the Stockfish opponent
+  // Bot's turn: my opening book, then my trained model (Stockfish only if the model fails)
   useEffect(() => {
     if (game.isGameOver() || endReason || game.turn() === player) return;
     const fen = game.fen();
@@ -212,28 +224,21 @@ function App() {
       setThinking(true);
       setError(null);
       try {
-        let uci: string | null = null;
-        let source: "book" | "model" | "engine" | "fallback" = "engine";
-        if (botKind === "me") {
-          const started = Date.now();
-          uci = pickBookMove(await loadBook(), game);
-          if (uci) source = "book";
-          else {
-            try {
-              uci = pickHumanMove(await maiaMoves(game, ME.elo, ME.elo, clock));
-              source = "model";
-            } catch (e) {
-              console.warn("Trained model failed, using Stockfish", e);
-              source = "fallback";
-            }
+        const started = Date.now();
+        let uci = pickBookMove(await loadBook(), game);
+        const fromBook = uci !== null;
+        if (!uci) {
+          try {
+            uci = pickHumanMove(await maiaMoves(game, ME.elo, ME.elo, clock));
+          } catch (e) {
+            console.warn("Trained model failed, using Stockfish", e);
           }
-          const rest = thinkMs(clock, source === "book") - (Date.now() - started);
-          if (rest > 0) await wait(rest);
-          if (cancelled) return;
         }
-        if (!uci) uci = (await stockfishMove(fen, botKind === "me" ? ME.elo : elo)).uci;
+        const rest = thinkMs(clock, fromBook) - (Date.now() - started);
+        if (rest > 0) await wait(rest);
         if (cancelled) return;
-        setBotSource(source);
+        uci ??= (await stockfishMove(fen, ME.elo)).uci;
+        if (cancelled) return;
         const move = uci;
         setGame((prev) => {
           if (prev.fen() !== fen) return prev;
@@ -242,7 +247,10 @@ function App() {
           return next;
         });
       } catch (e) {
-        if (!cancelled) setError(`The bot could not move (${e}).`);
+        if (!cancelled) {
+          console.error("Bot move failed", e);
+          setError(`${ME.name} couldn't move.`);
+        }
       } finally {
         if (!cancelled) setThinking(false);
       }
@@ -252,7 +260,7 @@ function App() {
       cancelled = true;
       setThinking(false);
     };
-  }, [game, player, bot, elo, endReason, botKind, clockOn, baseMs]);
+  }, [game, player, bot, endReason, clockOn, baseMs]);
 
   // Clock: count down the side to move
   useEffect(() => {
@@ -363,7 +371,7 @@ function App() {
   // The bot accepts a draw only when a full-strength evaluation says it is clearly losing
   async function offerDraw() {
     if (!canPlay()) return;
-    setDrawMessage("Asking the bot...");
+    setDrawMessage(`${ME.name} is thinking about it...`);
     try {
       // the engine evaluates from the side to move (you); flip it to the bot's view
       const cp = await stockfishEval(game.fen());
@@ -372,17 +380,16 @@ function App() {
         setEndedBy("draw");
         setDrawMessage(null);
       } else {
-        setDrawMessage("The bot declined the draw.");
+        setDrawMessage(`${ME.name} declined the draw.`);
       }
     } catch (e) {
-      setDrawMessage(`Stockfish could not evaluate the position (${e})`);
+      console.error("Draw evaluation failed", e);
+      setDrawMessage("Couldn't answer the draw offer. Try again.");
     }
   }
 
   function startNewGame() {
     setPlayer(setupColor);
-    setElo(setupElo);
-    setBotKind(setupBot);
     setThinking(false);
     setGame(new Chess());
     setEndedBy(null);
@@ -391,7 +398,6 @@ function App() {
     setMarks({});
     setDrawMessage(null);
     setError(null);
-    setBotSource(null);
     const tc = TIME_CONTROLS[setupTime];
     setClockOn(tc !== null);
     setBaseMs(tc ?? 0);
@@ -427,13 +433,13 @@ function App() {
   const materialDiff = sum(takenByPlayer) - sum(takenByBot);
 
   const endText = (() => {
-    if (endReason === "resign") return "You resigned. Bot wins.";
+    if (endReason === "resign") return `You resigned. ${ME.name} wins.`;
     if (endReason === "draw") return "Draw agreed.";
     if (endReason === "timeout-w" || endReason === "timeout-b") {
       const loser = endReason === "timeout-w" ? "w" : "b";
-      return loser === player ? "You ran out of time. Bot wins." : "Bot ran out of time. You win.";
+      return loser === player ? `You ran out of time. ${ME.name} wins.` : `${ME.name} ran out of time. You win.`;
     }
-    if (game.isCheckmate()) return `Checkmate. ${game.turn() === player ? "Bot" : "You"} won.`;
+    if (game.isCheckmate()) return `Checkmate. ${game.turn() === player ? `${ME.name} wins` : "You win"}.`;
     if (game.isStalemate()) return "Stalemate. Draw.";
     if (game.isDraw()) return "Draw.";
     return null;
@@ -447,10 +453,10 @@ function App() {
     (pendingPromotion
       ? "Choose a piece to promote to."
       : thinking
-        ? "Bot is thinking..."
+        ? `${ME.name} is thinking`
         : yourTurn
           ? game.isCheck() ? "Your move. You are in check!" : "Your move"
-          : "Bot to move");
+          : `${ME.name} to move`);
 
   const statusClass = over
     ? "status over"
@@ -475,37 +481,31 @@ function App() {
     <div className="app">
       <header className="app-header">
         <h1 className="app-title">
-          {botKind === "me" ? <>Play vs {ME.name} <span>· trained on my games</span></> : <>Play vs Bot <span>· Stockfish {elo}</span></>}
+          Play against {ME.name} <span>· a bot that plays like me</span>
         </h1>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <span className="chip">You: <strong>{player === "w" ? "White" : "Black"}</strong></span>
-          <span className="chip">Board: <strong>{orientation === "white" ? "White" : "Black"} at bottom</strong></span>
-          {clockOn && <span className="chip">Clock: <strong>{setupTime}</strong></span>}
+          <span className="chip">You play <strong>{player === "w" ? "White" : "Black"}</strong></span>
+          {clockOn && <span className="chip"><strong>{setupTime}</strong> game</span>}
         </div>
       </header>
 
       <section className="board-col">
         <div className={`player-bar${!over && !yourTurn && !pendingPromotion ? " active" : ""}`}>
           <div className="player-info">
-            <div className="avatar" aria-hidden="true">♞</div>
+            <div className={`avatar${thinking ? " thinking" : ""}`} aria-hidden="true">♞</div>
             <div>
-              <div className="player-name">{botKind === "me" ? `${ME.name} bot` : "Bot"}</div>
-              <div className="player-sub">
-                {botKind === "me" ? `My style · FIDE ${ME.fide}` : `Stockfish · ${elo}`}
-                {botKind === "me" && botSource === "book" && " · opening book"}
-                {botKind === "me" && botSource === "model" && " · trained model"}
-                {botKind === "me" && botSource === "fallback" && " · Stockfish (model unavailable)"}
+              <div className="player-name">{ME.name}</div>
+              <div className="player-sub" aria-live="polite">
+                {thinking ? (
+                  <span className="thinking-dots">Thinking<span aria-hidden="true"><i /><i /><i /></span></span>
+                ) : (
+                  player === "w" ? "Black" : "White"
+                )}
               </div>
-              {botKind === "me" && !modelState.ready && (
+              {!modelState.ready && !modelState.failed && (
                 <div className="model-load" role="status">
-                  {modelState.failed ? (
-                    "Model failed to load: Stockfish plays instead"
-                  ) : (
-                    <>
-                      <span className="model-bar"><span style={{ width: `${modelState.pct}%` }} /></span>
-                      Loading my model {modelState.pct}%
-                    </>
-                  )}
+                  <span className="model-bar"><span style={{ width: `${modelState.pct}%` }} /></span>
+                  Getting ready {modelState.pct}%
                 </div>
               )}
             </div>
@@ -515,6 +515,7 @@ function App() {
           {clockOn && <div className={`clock${botClockLow ? " low" : ""}`}>{formatClock(clockMs[bot])}</div>}
         </div>
 
+        <div className="board-fit">
         <div className="board-frame" onContextMenu={(e) => e.preventDefault()}>
           <Chessboard
             options={{
@@ -556,6 +557,7 @@ function App() {
             </div>
           )}
         </div>
+        </div>
 
         <div className={`player-bar${yourTurn ? " active" : ""}`}>
           <div className="player-info">
@@ -570,7 +572,22 @@ function App() {
           {clockOn && <div className={`clock${playerClockLow ? " low" : ""}`}>{formatClock(clockMs[player])}</div>}
         </div>
 
-        <div className={statusClass}>{statusText}</div>
+        <div className="status-row">
+          <div className={statusClass}>{statusText}</div>
+          <button
+            ref={menuBtnRef}
+            type="button"
+            className="menu-btn"
+            aria-label="Open menu"
+            aria-expanded={menuOpen}
+            aria-controls="game-menu"
+            onClick={() => setMenuOpen(true)}
+          >
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M4 6h12M4 10h12M4 14h8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
         {drawMessage && <div className="draw-msg">{drawMessage}</div>}
         {error && (
           <div className="error">
@@ -578,10 +595,21 @@ function App() {
             <button type="button" className="btn" onClick={() => setGame((g) => copyGame(g))}>Retry</button>
           </div>
         )}
-        <div className="hint">Click or drag to move · right-click to mark</div>
+        <div className="hint">Click or drag a piece to move</div>
       </section>
 
-      <aside className="side-col">
+      {menuOpen && <div className="menu-backdrop" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
+
+      <aside id="game-menu" className={`side-col${menuOpen ? " open" : ""}`} aria-label="Game menu">
+        <div className="sheet-head">
+          <span className="sheet-handle" aria-hidden="true" />
+          <h2 className="sheet-title">Menu</h2>
+          <button ref={sheetCloseRef} type="button" className="sheet-close" aria-label="Close menu" onClick={() => setMenuOpen(false)}>
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M4.5 4.5l9 9M13.5 4.5l-9 9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
         <div className="panel">
           <h2 className="panel-title">New game</h2>
           <div className="field">
@@ -592,21 +620,6 @@ function App() {
             </div>
           </div>
           <div className="field">
-            <label>Opponent</label>
-            <div className="seg">
-              <button type="button" className={setupBot === "me" ? "on" : ""} onClick={() => setSetupBot("me")}>{ME.name}</button>
-              <button type="button" className={setupBot === "stockfish" ? "on" : ""} onClick={() => setSetupBot("stockfish")}>Stockfish</button>
-            </div>
-          </div>
-          <div className="field">
-            <label htmlFor="rating">Stockfish rating</label>
-            <select id="rating" value={setupElo} disabled={setupBot === "me"} onChange={(e) => setSetupElo(Number(e.target.value))}>
-              {RATINGS.map((r) => (
-                <option key={r} value={r}>{r}</option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
             <label htmlFor="clock">Clock</label>
             <select id="clock" value={setupTime} onChange={(e) => setSetupTime(e.target.value)}>
               {Object.keys(TIME_CONTROLS).map((k) => (
@@ -615,7 +628,7 @@ function App() {
             </select>
           </div>
           <div style={{ marginTop: 10 }}>
-            <button type="button" className="btn primary" onClick={startNewGame}>Start new game</button>
+            <button type="button" className="btn primary" onClick={() => { startNewGame(); setMenuOpen(false); }}>Start new game</button>
           </div>
         </div>
 
@@ -659,12 +672,12 @@ function App() {
         <div className="panel">
           <h2 className="panel-title">Actions</h2>
           <div className="controls-grid">
-            <button type="button" className="btn" onClick={undo} disabled={thinking || history(game) === 0 || over}>Undo</button>
-            <button type="button" className="btn" onClick={() => setFlipped((f) => !f)}>Flip board</button>
-            <button type="button" className="btn" onClick={offerDraw} disabled={!canPlay()}>Offer draw</button>
+            <button type="button" className="btn" onClick={() => { undo(); setMenuOpen(false); }} disabled={thinking || history(game) === 0 || over}>Undo</button>
+            <button type="button" className="btn" onClick={() => { setFlipped((f) => !f); setMenuOpen(false); }}>Flip board</button>
+            <button type="button" className="btn" onClick={() => { void offerDraw(); setMenuOpen(false); }} disabled={!canPlay()}>Offer draw</button>
             <button type="button" className="btn" onClick={() => setMarks({})}>Clear marks</button>
-            <button type="button" className="btn danger" onClick={resign} disabled={over}>Resign</button>
-            <button type="button" className="btn" onClick={startNewGame}>New game</button>
+            <button type="button" className="btn danger" onClick={() => { resign(); setMenuOpen(false); }} disabled={over}>Resign</button>
+            <button type="button" className="btn" onClick={() => { startNewGame(); setMenuOpen(false); }}>New game</button>
           </div>
         </div>
       </aside>

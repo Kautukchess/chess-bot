@@ -1,6 +1,6 @@
 # Board app
 
-Play chess against the bot trained on my games, or against Stockfish. Vite + React 19 + TypeScript,
+Play chess against a bot that plays like me, trained on my games. Vite + React 19 + TypeScript,
 with [react-chessboard](https://github.com/Clariity/react-chessboard) for the board,
 [chess.js](https://github.com/jhlywa/chess.js) for the rules and
 [ONNX Runtime Web](https://onnxruntime.ai/) to run the trained model in the browser.
@@ -18,21 +18,22 @@ npm run lint
 from `node_modules` into `public/ort/` so it always matches the installed version.
 
 `scripts/copy-ort.mjs` also copies Stockfish 19 lite (single-threaded WebAssembly, from the
-`stockfish` npm package) into `public/engine/`. The Stockfish opponent, draw offers and the fallback
-run in the browser, so no engine server is needed.
+`stockfish` npm package) into `public/engine/`. Stockfish works behind the scenes only, for draw offers and
+as a backup if the model can't load. It runs in the browser, so no engine server is needed.
 
 ## Features
 
-- **Opponents:** the trained bot (opening book → trained model → Stockfish fallback), or Stockfish at 1320 to 2000
+- **Opponent:** one bot that plays like me (opening book → trained model → Stockfish backup)
 - **Bot timing:** with a clock, the bot spends a share of its remaining time per move, faster from the book
 - **Moves:** drag and drop or click-to-move with legal-move dots; promotion picker
 - **Game:** optional 3 or 5 minute clocks, resign, draw offers, undo (takes back your move and the bot's reply)
 - **Board:** flip, right-click square marks, last-move and check highlights, three colour themes,
   two piece sets, animation speed
-- **Layout:** fits one screen on desktop; stacks and scrolls on phones and very short windows.
+- **Layout:** fits one screen with no scrolling. On phones every option is in a bottom menu (Menu
+  button), and a phone held sideways puts the bars beside the board.
   Motion respects `prefers-reduced-motion`.
 
-The bot's bar shows where its last move came from: opening book, trained model, or Stockfish.
+While the bot thinks, its avatar breathes and three dots rise in turn (no motion with reduced-motion settings).
 
 ## Files
 
@@ -41,7 +42,7 @@ The bot's bar shows where its last move came from: opening book, trained model, 
 | `src/App.tsx` | Game state, bot turn, clocks, board and panels |
 | `src/maia.ts` | Talks to the model worker, builds the clock input, picks a human-like move |
 | `src/maia.worker.ts` | Web Worker: downloads the model with progress, encodes positions like the Python training code, runs it |
-| `src/stockfish.ts` | Stockfish in a Web Worker: a move at a given rating, or a full-strength evaluation |
+| `src/stockfish.ts` | Stockfish in a Web Worker: a backup move, or a full-strength evaluation for draw offers |
 | `src/App.css`, `src/index.css` | Styles |
 | `public/book.json` | Opening book, built by `build-book.ts` |
 | `public/models/maia2_kautuk.int8.onnx` | Trained model, 8-bit weights (39 MB) |

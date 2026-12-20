@@ -3,7 +3,7 @@
 A chess bot trained on my own chess.com blitz games. It opens like me, from an opening book built from
 my games, and plays the rest of the game with a [Maia2](https://github.com/CSSLab/maia2) model
 fine-tuned on my moves, my clock and the last move of each side. Everything runs in the browser:
-the model, and Stockfish for the engine opponent.
+the model, and Stockfish for draw offers.
 
 On games it never saw during training, the model's first choice is **exactly my move 62.3% of the
 time** (original Maia2: 49.7%), and **my move is in its top 3 86.8% of the time** (original: 76.3%).
@@ -22,8 +22,8 @@ position
 ```
 
 With a clock, the bot spends a share of its remaining time on each move, like a human in blitz.
-The board also has a plain **Stockfish** opponent at a chosen strength (1320 to 2000), and draw
-offers are judged by a full-strength Stockfish evaluation.
+Stockfish never plays as an opponent of its own: it only judges draw offers (full strength) and
+steps in if the model can't load.
 
 ## Project layout
 
