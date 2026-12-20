@@ -1,0 +1,4 @@
+# Python packages for the /api/move Vercel function (api/move.py)
+onnxruntime==1.32.0
+numpy==2.5.5
+chess==1.11.2

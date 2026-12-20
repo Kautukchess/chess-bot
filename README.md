@@ -15,7 +15,8 @@ See [docs/results.md](docs/results.md).
 position
   │
   ├─ 1. In my opening book?  → play one of my moves, weighted by how often I played it
-  ├─ 2. Otherwise            → trained Maia2 model in a Web Worker (ONNX Runtime Web)
+  ├─ 2. Otherwise            → trained Maia2 model on the server (Vercel Python function),
+  │                            or in the browser if the server can't answer
   │                            → draw a legal move with my probabilities, mistakes included,
   │                              given the board, both clocks and the last move of each side
   └─ 3. Model can't load?    → Stockfish at my rating (WebAssembly, in the browser)
@@ -62,9 +63,10 @@ npm install
 npm run dev          # http://localhost:5173
 ```
 
-Nothing else is needed: the trained model and Stockfish both run in the browser.
-`npm run build` makes a static site in `board-test/dist/` that any static host can serve
-(no special server headers needed).
+Without the move server, the page runs the model in the browser instead. To use the server
+locally, also run `../.venv/Scripts/python api/move.py` in `board-test/` (`npm run dev` proxies
+`/api` to it). To publish on Vercel (site and `/api/move` in one project), see
+[docs/deploy.md](docs/deploy.md).
 
 ## Rebuild everything from scratch
 
@@ -90,8 +92,9 @@ python3 -m venv .venv
 
 ## Known limits
 
-- **First visit downloads about 56 MB** (39 MB model, 15 MB ONNX runtime, 2 MB Stockfish), with a
-  progress bar. It's cached afterwards.
+- **The model runs on a Vercel function**, so visitors download about 1 MB. The first move after a
+  quiet spell waits for the function to start (a cold start). If the server can't answer, the page
+  downloads the model instead (about 36 MB compressed, with a progress bar, cached afterwards).
 - **Top-3 levels off at about 87%.** Training tweaks, the clock and last-move inputs, and averaging
   several models all landed within a point of each other (see [docs/results.md](docs/results.md)).
 - Recent games are few (36 in 2026), so the bot mostly reflects how I played over 2020 to 2025.

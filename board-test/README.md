@@ -3,7 +3,8 @@
 Play chess against a bot that plays like me, trained on my games. Vite + React 19 + TypeScript,
 with [react-chessboard](https://github.com/Clariity/react-chessboard) for the board,
 [chess.js](https://github.com/jhlywa/chess.js) for the rules and
-[ONNX Runtime Web](https://onnxruntime.ai/) to run the trained model in the browser.
+a Python function (`api/move.py`) that runs the trained model on the server. If the server can't
+answer, [ONNX Runtime Web](https://onnxruntime.ai/) runs the same model in the browser instead.
 
 ## Run
 
@@ -12,7 +13,10 @@ npm install
 npm run dev       # http://localhost:5173
 npm run build     # production build in dist/
 npm run lint
+../.venv/Scripts/python api/move.py   # optional: the move server on :8788 (dev proxies /api to it)
 ```
+
+Deploying the site and the Python function together on Vercel: [../docs/deploy.md](../docs/deploy.md).
 
 `predev` and `prebuild` run `scripts/copy-ort.mjs`, which copies the ONNX Runtime WebAssembly file
 from `node_modules` into `public/ort/` so it always matches the installed version.
@@ -40,7 +44,9 @@ While the bot thinks, its avatar breathes and three dots rise in turn (no motion
 | Path | Purpose |
 |---|---|
 | `src/App.tsx` | Game state, bot turn, clocks, board and panels |
-| `src/maia.ts` | Talks to the model worker, builds the clock input, picks a human-like move |
+| `api/move.py` | Vercel Python function at `/api/move`: encodes the position and runs the model on the server |
+| `requirements.txt`, `.python-version`, `vercel.json` | Python packages and version for the function, and which files it leaves out |
+| `src/maia.ts` | Asks `/api/move` first, falls back to the model worker; builds the clock input, picks a human-like move |
 | `src/maia.worker.ts` | Web Worker: downloads the model with progress, encodes positions like the Python training code, runs it |
 | `src/stockfish.ts` | Stockfish in a Web Worker: a backup move, or a full-strength evaluation for draw offers |
 | `src/App.css`, `src/index.css` | Styles |
@@ -52,7 +58,10 @@ While the bot thinks, its avatar breathes and three dots rise in turn (no motion
 
 ## How the model is called
 
-`maiaMoves(game, eloSelf, eloOppo, clock)` in `src/maia.ts`, run in `src/maia.worker.ts`:
+`maiaMoves(game, eloSelf, eloOppo, clock)` in `src/maia.ts` sends the position to `api/move.py`, or to
+`src/maia.worker.ts` if the server fails. Both encode it the same way (checked on 270 positions plus
+en passant, castling and promotion: identical legal moves, the same top move in 266 of 270, and
+probabilities within 2.6 points, from rounding differences between the two ONNX Runtime builds):
 
 1. If Black is to move, mirror the position so the mover is always White (as Maia2 does).
 2. Encode it as 22 planes of 8×8: 12 piece planes, side to move, 4 castling rights, en passant,

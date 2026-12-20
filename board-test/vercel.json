@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/move.py": {
+      "excludeFiles": "{node_modules/**,src/**,dist/**,scripts/**,public/ort/**,public/engine/**,public/book.json,public/*.svg,*.md}"
+    }
+  }
+}

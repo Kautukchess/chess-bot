@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Chessboard, type PieceRenderObject } from "react-chessboard";
 import { Chess, type Color, type Move, type PieceSymbol, type Square } from "chess.js";
 import "./App.css";
-import { loadMaia, maiaMoves, pickHumanMove, type ClockInfo } from "./maia";
+import { loadMaia, maiaMoves, onModelProgress, pickHumanMove, wakeServer, type ClockInfo } from "./maia";
 import { stockfishEval, stockfishMove } from "./stockfish";
 
 // The bot plays like me. `elo` is my chess.com blitz rating, the scale the model learned from.
@@ -173,21 +173,26 @@ function App() {
   const [thinking, setThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [drawMessage, setDrawMessage] = useState<string | null>(null);
-  // Model download (about 40 MB on the first visit, cached afterwards)
+  // Browser model download progress (only when the move server can't be used); null = no download
   // Phones: the side panels live in a bottom sheet opened from the menu bar
   const [menuOpen, setMenuOpen] = useState(false);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const sheetCloseRef = useRef<HTMLButtonElement>(null);
-  const [modelState, setModelState] = useState<{ pct: number; ready: boolean; failed: boolean }>({ pct: 0, ready: false, failed: false });
+  const [downloadPct, setDownloadPct] = useState<number | null>(null);
 
   const orientation = (player === "w") !== flipped ? "white" : "black";
   const bot: Color = player === "w" ? "b" : "w";
 
-  // Start downloading the trained model as soon as the page opens
+  // The model runs on the server: wake it as the page opens. If the server can't be reached, start
+  // downloading the browser copy of the model right away, and show its progress.
   useEffect(() => {
-    loadMaia((loaded, total) => setModelState((s) => ({ ...s, pct: total ? Math.round((100 * loaded) / total) : s.pct })))
-      .then(() => setModelState({ pct: 100, ready: true, failed: false }))
-      .catch(() => setModelState((s) => ({ ...s, failed: true })));
+    const stopWatching = onModelProgress((loaded, total) =>
+      setDownloadPct(total && loaded < total ? Math.round((100 * loaded) / total) : null),
+    );
+    wakeServer().then((ok) => {
+      if (!ok) loadMaia().catch((e) => console.warn("Browser model failed to load, Stockfish will play", e));
+    });
+    return stopWatching;
   }, []);
 
   // Phone menu open: focus moves into the sheet and Escape closes it; on close, focus returns
@@ -502,10 +507,10 @@ function App() {
                   player === "w" ? "Black" : "White"
                 )}
               </div>
-              {!modelState.ready && !modelState.failed && (
+              {downloadPct !== null && (
                 <div className="model-load" role="status">
-                  <span className="model-bar"><span style={{ width: `${modelState.pct}%` }} /></span>
-                  Getting ready {modelState.pct}%
+                  <span className="model-bar"><span style={{ width: `${downloadPct}%` }} /></span>
+                  Getting ready {downloadPct}%
                 </div>
               )}
             </div>
