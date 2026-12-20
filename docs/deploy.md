@@ -20,6 +20,17 @@ keeps working (see `src/maia.ts`).
 
 After that, every push to `main` deploys again, and every other branch gets a preview URL.
 
+## Served at /play on the portfolio
+
+The app is built to live under `/play/` (`base` in `vite.config.ts`). The portfolio
+(`Kautukchess/kautuk-portfolio`) forwards `/play` and `/play/*` to this project with a rewrite in
+its `next.config.ts`, so visitors play at `https://kautuk-portfolio.vercel.app/play` and never leave
+the portfolio's domain. On this project's own domain, the rewrite in `vercel.json` maps `/play/*`
+back to the files and the function, so `https://chess-bot-alpha.vercel.app/` keeps working too.
+
+Deploy this project first, then the portfolio: the portfolio's `/play` only works once this
+project serves `/play/*`.
+
 ## Check the deployment
 
 Replace the address with your deployment's URL:

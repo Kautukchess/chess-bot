@@ -5,12 +5,12 @@ import * as ort from "onnxruntime-web/wasm";
 import { Chess, type PieceSymbol } from "chess.js";
 
 // The JS glue is bundled with this import; only point it at the .wasm file in public/ort
-ort.env.wasm.wasmPaths = { wasm: "/ort/ort-wasm-simd-threaded.wasm" };
+ort.env.wasm.wasmPaths = { wasm: `${import.meta.env.BASE_URL}ort/ort-wasm-simd-threaded.wasm` };
 ort.env.wasm.numThreads = 1; // threads need special server headers; one thread is fast enough here
 
-const MODEL_URL = "/models/maia2_kautuk.int8.onnx";
-const MOVES_URL = "/models/moves.json";
-const INFO_URL = "/models/model-info.json"; // which inputs this model takes (written by eval_model.py)
+const MODEL_URL = `${import.meta.env.BASE_URL}models/maia2_kautuk.int8.onnx`;
+const MOVES_URL = `${import.meta.env.BASE_URL}models/moves.json`;
+const INFO_URL = `${import.meta.env.BASE_URL}models/model-info.json`; // which inputs this model takes (written by eval_model.py)
 
 export type WorkerRequest =
   | { type: "load" }

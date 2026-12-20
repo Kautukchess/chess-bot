@@ -1,7 +1,7 @@
 // stockfish.ts - Stockfish 19 (lite, single-threaded WebAssembly) running in a Web Worker.
 // Used for the Stockfish opponent, draw offers, and as a backup if the trained model can't load.
 // Free and runs in the player's browser: no engine server needed.
-const ENGINE_URL = "/engine/stockfish-19-lite-single.js";
+const ENGINE_URL = `${import.meta.env.BASE_URL}engine/stockfish-19-lite-single.js`;
 
 let worker: Worker | null = null;
 let listener: ((line: string) => void) | null = null;

@@ -34,7 +34,7 @@ function getWorker() {
 const send = (m: WorkerRequest) => getWorker().postMessage(m);
 
 // ---------- server ----------
-const SERVER_URL = "/api/move";
+const SERVER_URL = `${import.meta.env.BASE_URL}api/move`;
 // The first request after a quiet spell starts the function (a cold start), so allow some time
 const SERVER_TIMEOUT_MS = 12_000;
 // Once the server fails, the rest of the visit uses the browser model

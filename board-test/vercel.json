@@ -5,5 +5,11 @@
       "includeFiles": "public/models/**",
       "excludeFiles": "{node_modules/**,src/**,dist/**,scripts/**,public/ort/**,public/engine/**,public/book.json,public/*.svg,*.md}"
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/play/:path*",
+      "destination": "/:path*"
+    }
+  ]
 }

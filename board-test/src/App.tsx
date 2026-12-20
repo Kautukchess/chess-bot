@@ -110,7 +110,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Book = Record<string, Record<string, number>>;
 let bookPromise: Promise<Book> | null = null;
 function loadBook(): Promise<Book> {
-  bookPromise ??= fetch("/book.json")
+  bookPromise ??= fetch(`${import.meta.env.BASE_URL}book.json`)
     .then((r) => (r.ok ? r.json() : {}))
     .catch(() => ({}));
   return bookPromise;
